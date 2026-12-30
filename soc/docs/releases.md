@@ -9,9 +9,9 @@ What goes into one, for each board:
 | File | What it is |
 |---|---|
 | `kakao-linux-<board>.bit` | Kakao Linux (Buildroot) on kakao32: the bitstream |
-| `kakao-linux-<board>-card.zip` | Its card files: `sys/linux/` (OpenSBI, the kernel, the root file system, the board's device tree, `boot.json`) and `docs/kakao/` |
+| `kakao-linux-<board>-card.zip` | Its card files: `sys/linux/` (OpenSBI, the kernel, the root file system: the same for every board), `sys/linux-<b>/` (the board's device tree and `boot.json`) and `docs/kakao/<board>.txt` |
 | `kakao-plan9-<board>.bit` | Kakao Plan 9 on kakao64, with rio on the monitor (Sergei ML2, Mozart ML2) |
-| `kakao-plan9-<board>-card.zip` | Its card files: `sys/plan9/` and `sys/linux/boot64.json` (below) |
+| `kakao-plan9-<board>-card.zip` | Its card files: `sys/plan9/` (the kernel, OpenSBI) and in `sys/linux-<b>/` the board's device tree (`plan9.dtb`) and `boot64.json` (below) |
 
 and `SUMMARY.md` (each board's speed, seed, and whether it has been run
 on a board), `MANIFEST.json` (the same for programs), `THIRD-PARTY.txt`
@@ -21,9 +21,19 @@ on a board), `MANIFEST.json` (the same for programs), `THIRD-PARTY.txt`
 The names never change from one release to the next; the tag is the
 version. Any tag will do (`v0.1`, `2026.12`, ...).
 
+**One card, every board.** Each board's kboot is built for that board
+and reads its own directory of `/sys` first: `linux-<b>`, where `<b>` is
+the board's name without `_ml` (`linux-lakritz`, `linux-mozart1`,
+`linux-sergei2`; `boards/Makefile`'s `KDIR`). That directory holds what
+differs between boards, the device tree and the list (`boot.json`), and
+the list names the rest by its path in `/sys/linux`, which every board
+shares (the root file system is built byte for byte the same each time
+for that). So every board's card zip unpacks into one card. On a card
+without the board's directory, kboot reads `/sys/linux` as before.
+
 **One card, both systems.** kboot in a kakao64 bitstream reads
-`/sys/linux/boot64.json` before `/sys/linux/boot.json`; kakao32's reads
-only `boot.json`. So the Plan 9 card files add a `boot64.json` that
+`boot64.json` before `boot.json`; kakao32's reads only `boot.json`. So
+the Plan 9 card files add a `boot64.json` in the board's directory that
 names `/sys/plan9`'s files, and a card holds Kakao Linux and Kakao
 Plan 9 side by side: which one starts is which bitstream is loaded.
 

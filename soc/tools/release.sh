@@ -10,16 +10,18 @@
 #       Kakao Linux (Buildroot) on kakao32: the bitstream
 #   kakao-linux-<board>-card.zip
 #       ...and the card's files for it: sys/linux/ (OpenSBI, the kernel,
-#       the root file system in memory, this board's device tree,
-#       boot.json) and docs/kakao/
+#       the root file system in memory: the same for every board),
+#       sys/linux-<b>/ (this board's device tree and boot.json; <b> as
+#       lakritz, sergei2: the board without "_ml") and docs/kakao/<board>.txt.
+#       Every board's zip unpacks into the same card: one card for all.
 #   kakao-plan9-<board>.bit                     (boards with 512 MB
 #       Kakao Plan 9 on kakao64, built INPUT=1 FB=1  and a 45F)
 #       (rio on the monitor, with the USB keyboard and mouse)
 #   kakao-plan9-<board>-card.zip
 #       ...and its card's files: sys/plan9/ (the kernel, OpenSBI for
-#       RV64, the device tree) and sys/linux/boot64.json, which kakao64's
-#       kboot reads before boot.json, naming them. So one card holds
-#       both: kakao32 boots Linux, kakao64 Plan 9.
+#       RV64) and in sys/linux-<b>/ the device tree (plan9.dtb) and
+#       boot64.json, which kakao64's kboot reads before boot.json, naming
+#       them. So one card holds both: kakao32 boots Linux, kakao64 Plan 9.
 #
 # and, with -D, Kakao Linux (Debian) on kakao64 as before:
 #   kakao-debian-<board>.zip                    the bitstream and sys/linux
@@ -173,6 +175,12 @@ ranline() {
 	*) echo "NOT YET RUN ON THIS BOARD: it is built and meets timing, no more is known.";;
 	esac
 }
+# kdir <board>: the board's own directory of /sys, which its kboot reads
+# first (as boards/Makefile's KDIR: linux-lakritz, linux-sergei2, ...)
+kdir() {
+	echo "linux-$(echo "$1" | sed 's/_ml//')"
+}
+
 # manifest <system> <board> <file>: a line for MANIFEST.json
 manifest() {
 	echo "$1 $2 $3 $seed $mhz $(ran "$2")" >> "$out/MANIFEST.lines"
@@ -185,19 +193,29 @@ for b in $boards; do
 		if place "$b" "" ""; then
 			cp "$B/kakao.bit" "$out/kakao-linux-$b.bit"
 			t=$(mktemp -d)
-			mkdir -p "$t/sys/linux" "$t/docs/kakao"
-			cp "$B/boot.json" "$B/kakao.dtb" "$in/rv32/fw_jump.bin" "$in/rv32/Image" "$t/sys/linux/"
+			d=$(kdir "$b")
+			mkdir -p "$t/sys/linux" "$t/sys/$d" "$t/docs/kakao"
+			# what every board shares, once in /sys/linux; this board's own in
+			# /sys/$d, which its kboot reads first (fw/kboot/sdboot.c): so the
+			# card zips of all boards unpack into one card
+			cp "$in/rv32/fw_jump.bin" "$in/rv32/Image" "$t/sys/linux/"
 			cp "$cpio" "$t/sys/linux/rootfs.cpio"
-			cat > "$t/docs/kakao/README.txt" <<EOT
+			cp "$B/kakao.dtb" "$t/sys/$d/kakao.dtb"
+			sed -e 's|"fw_jump.bin"|"/sys/linux/fw_jump.bin"|; s|"Image"|"/sys/linux/Image"|' \
+			    -e 's|"rootfs.cpio"|"/sys/linux/rootfs.cpio"|' "$B/boot.json" > "$t/sys/$d/boot.json"
+			grep -q '"kakao.dtb"' "$t/sys/$d/boot.json" || { echo "release.sh: $B/boot.json names no kakao.dtb"; exit 1; }
+			cat > "$t/docs/kakao/$b.txt" <<EOT
 Kakao Linux (Buildroot) $tag for $b, on the Kakao SOC with kakao32
 
 The bitstream is kakao-linux-$b.bit in the release ($mhz MHz as placed,
 for 48 MHz at speed grade 6; $terms terminal(s)).
 
-/sys/linux holds OpenSBI (fw_jump.bin), the kernel (Image), the root
-file system (rootfs.cpio), this board's device tree (kakao.dtb) and
-boot.json, which says where each is loaded. kboot, in the bitstream,
-reads it from the card's first FAT partition.
+/sys/linux holds what every board shares: OpenSBI (fw_jump.bin), the
+kernel (Image) and the root file system (rootfs.cpio). /sys/$d holds
+this board's device tree (kakao.dtb) and boot.json, which says where
+each is loaded. kboot, in the bitstream, reads /sys/$d first, from the
+card's first FAT partition; a card for one board may keep everything in
+/sys/linux instead.
 
 $(ranline "$b")
 
@@ -224,17 +242,18 @@ EOT
 		if place "$b" "-p9" "CPU64=1 INPUT=1 FB=1 SUF=-p9"; then
 			cp "$B/kakao.bit" "$out/kakao-plan9-$b.bit"
 			t=$(mktemp -d)
-			mkdir -p "$t/sys/plan9" "$t/sys/linux" "$t/docs/kakao-plan9"
+			d=$(kdir "$b")
+			mkdir -p "$t/sys/plan9" "$t/sys/$d" "$t/docs/kakao-plan9"
 			cp "$p9k" "$t/sys/plan9/9kkcpu.bin"
 			cp "$in/rv64/fw_jump.bin" "$t/sys/plan9/fw_jump.bin"
-			cp "$B/kakao.dtb" "$t/sys/plan9/kakao.dtb"
-			# kakao64's kboot reads /sys/linux/boot64.json before boot.json:
-			# so the card's kakao32 Linux stays as it is
+			cp "$B/kakao.dtb" "$t/sys/$d/plan9.dtb"
+			# kakao64's kboot reads boot64.json before boot.json, in the
+			# board's own /sys/$d: so the card's kakao32 Linux stays as it is
 			sba=$(sed -n 's/.*"fw_jump.bin": "\(0x[0-9a-fA-F]*\)".*/\1/p' "$B/boot.json")
 			dta=$(sed -n 's/.*"kakao.dtb": "\(0x[0-9a-fA-F]*\)".*/\1/p' "$B/boot.json")
-			printf '{\n\t"/sys/plan9/fw_jump.bin": "%s",\n\t"/sys/plan9/9kkcpu.bin": "0x80200000",\n\t"/sys/plan9/kakao.dtb": "%s"\n}\n' \
-				"${sba:-0x80000000}" "${dta:-0x87f00000}" > "$t/sys/linux/boot64.json"
-			cat > "$t/docs/kakao-plan9/README.txt" <<EOT
+			printf '{\n\t"/sys/plan9/fw_jump.bin": "%s",\n\t"/sys/plan9/9kkcpu.bin": "0x80200000",\n\t"plan9.dtb": "%s"\n}\n' \
+				"${sba:-0x80000000}" "${dta:-0x87f00000}" > "$t/sys/$d/boot64.json"
+			cat > "$t/docs/kakao-plan9/$b.txt" <<EOT
 Kakao Plan 9 $tag for $b, on the Kakao SOC with kakao64
 
 The bitstream is kakao-plan9-$b.bit in the release ($mhz MHz as placed,
@@ -243,9 +262,9 @@ keyboard and mouse as the host's devices (INPUT=1 FB=1): rio runs on the
 monitor (kkrio at the shell).
 
 /sys/plan9 holds the kernel (9kkcpu.bin, with its root file system in
-it), OpenSBI for RV64 and this board's device tree. /sys/linux/boot64.json
-names them: kakao64's kboot reads it before boot.json, so a card with
-Kakao Linux (kakao32) on it keeps that too.
+it) and OpenSBI for RV64; /sys/$d this board's device tree (plan9.dtb)
+and boot64.json, which names them: kakao64's kboot reads it before
+boot.json, so a card with Kakao Linux (kakao32) on it keeps that too.
 
 $(ranline "$b")
 

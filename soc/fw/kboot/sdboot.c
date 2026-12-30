@@ -21,6 +21,12 @@
  * either CPU, each from the files its own list names (they need other
  * names where both lists would say Image or fw_jump.bin).
  *
+ * A kboot built for one board (KBOOT_DIR, "linux-lakritz") looks in
+ * /sys/<that>/ first and in /sys/linux when the card has no such
+ * directory: a card for several boards keeps each board's boot.json and
+ * device tree in its own directory, and the rest once in /sys/linux,
+ * named in each boot.json by its path.
+ *
  * /sys/linux is where a card's files are unless the card says
  * otherwise: /sys/boot.txt, if it is there, names another directory of
  * /sys in its first word ("plan9": then /sys/plan9/boot.json is read,
@@ -295,8 +301,15 @@ static int fat_find(uint32_t dir, const char *name, int n, uint32_t *clu, uint32
 }
 
 /* the directory of /sys the card's files are in (/sys/boot.txt) */
-static char os_dir[16] = "linux";
-static uint8_t os_len = 5;
+/* A board's own directory, when kboot is built for one (KBOOT_DIR, as
+ * "linux-lakritz"): that board's boot.json and device tree, the rest
+ * named in it by path ("/sys/linux/Image"), so one card holds the files
+ * of every board. /sys/linux when that directory is not on the card. */
+#ifndef KBOOT_DIR
+#define KBOOT_DIR "linux"
+#endif
+static char os_dir[16] = KBOOT_DIR;
+static uint8_t os_len = sizeof KBOOT_DIR - 1;
 
 /* a path from the root, or a name in that directory */
 static int fat_open(const char *path, int n, uint32_t *clu, uint32_t *size) {
@@ -304,8 +317,9 @@ static int fat_open(const char *path, int n, uint32_t *clu, uint32_t *size) {
 	int i;
 	if (n && path[0] == '/') { path++; n--; }
 	else {
-		if (!fat_find(0, "sys", 3, &dir, size)) return 0;
-		if (!fat_find(dir, os_dir, os_len, &dir, size)) return 0;
+		uint32_t sys;
+		if (!fat_find(0, "sys", 3, &sys, size)) return 0;
+		if (!fat_find(sys, os_dir, os_len, &dir, size) && !fat_find(sys, "linux", 5, &dir, size)) return 0;
 	}
 	for (;;) {
 		for (i = 0; i < n && path[i] != '/'; i++) ;
@@ -350,7 +364,7 @@ static int sd_boot(void) {
 
 	if (!sd_init()) { print("sd: no card\n"); return 0; }
 	if (!fat_mount()) {
-		print("sd: no FAT16 or FAT32 on it\n");
+		print("sd: no FAT\n");
 #ifdef SD_SAYS
 		say_mbr();
 #endif
@@ -423,7 +437,7 @@ static int sd_boot(void) {
 		if (!loaded) entry = adr;
 		loaded++;
 	}
-	if (!loaded) { print("sd: boot.json names nothing\n"); return 0; }
+	if (!loaded) { print("sd: boot.json: empty\n"); return 0; }
 	print("go\n");
 	while (!(UART_LSR & 0x40)) ;
 	((void (*)(unsigned long, unsigned long))(uintptr_t)entry)(0, (unsigned long)dtb);

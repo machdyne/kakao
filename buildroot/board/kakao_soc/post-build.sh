@@ -45,5 +45,9 @@ fix "$t/ov/etc/inittab"
 fix_card "$t/ov/etc/fstab" "$t/ov/etc/motd"
 cp "$here/rootfs_overlay/sbin/kgettys" "$t/ov/sbin/kgettys"
 chmod 755 "$t/ov/sbin/kgettys"
-( cd "$t/ov" && find . | cpio -o -H newc --quiet -R 0:0 ) > "$t/ov.cpio"
+# the same bytes every time (no inode numbers, times or order from this
+# run): so every board's card has the same rootfs.cpio, and one card can
+# hold them all
+find "$t/ov" -exec touch -h -d @0 {} +
+( cd "$t/ov" && find . | LC_ALL=C sort | cpio -o -H newc --quiet -R 0:0 --reproducible ) > "$t/ov.cpio"
 cat "$in" "$t/ov.cpio" > "$2"

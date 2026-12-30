@@ -206,6 +206,13 @@ else
   MEMORY  = 32 MB SDRAM
   ROM     = kboot-sdram
 endif
+# kboot is built for the board: it looks for the board's own card files
+# (boot.json, the device tree) in /sys/$(KDIR)/ first, so one card holds
+# every board's (fw/kboot/sdboot.c). KDIR= builds the kboot of before.
+KDIR    ?= linux-$(subst _ml,,$(BOARD))
+ifneq ($(KDIR),)
+  ROM    := $(ROM)-$(KDIR)
+endif
 # where the boot puts things: the same on every board, in the first
 # 32 MB. The kernel at the bottom (Linux cannot use what lies below
 # it), OpenSBI and the device tree at the top.
@@ -349,7 +356,7 @@ release:
 
 # (always asked: the programs' own Makefiles know what they are made of)
 $(KB)/$(ROM).0.hex: FORCE
-	$(MAKE) -C $(KB) MEM=$(MEM) $(if $(filter 1,$(CPU64)),XLEN=64)
+	$(MAKE) -C $(KB) MEM=$(MEM) $(if $(filter 1,$(CPU64)),XLEN=64) KDIR=$(KDIR)
 $(IOP)/iop-headless.hex: FORCE
 	$(MAKE) -C $(IOP) iop-headless.hex HRAM_BYTES=$$(( $(IOP_WORDS) * 4 ))
 $(IOP)/iop.hex: FORCE
@@ -365,7 +372,8 @@ FORCE:
 $(B)/kakao.json: $(RTL) $(KB)/$(ROM).0.hex $(IOP)/iop$(if $(HEADLESS),-headless).hex $(IOP)/k_font.hex
 	@mkdir -p $(B)
 	cd $(KB) && $(YOSYS) -q -l $(CURDIR)/$(B)/synth.log \
-		-p "read_verilog -defer $(DEFS) $(RTL); hierarchy -top kakao_top $(PARAMS); \
+		-p "read_verilog -defer $(DEFS) $(RTL); chparam -set ROM_HEX \"$(ROM)\" kakao_top; \
+		    hierarchy -top kakao_top $(PARAMS); \
 		    write_rtlil $(CURDIR)/$(B)/elab.il; design -reset; read_rtlil $(CURDIR)/$(B)/elab.il; \
 		    synth_ecp5 -abc9 -top kakao_top -json $(CURDIR)/$@"
 

@@ -37,6 +37,14 @@ CFLAGS += -DSD_SAYS
 INC     = ddr3_train.inc
 endif
 
+# KDIR=linux-lakritz: built for one board, which looks for its card files
+# in /sys/<KDIR>/ first (sdboot.c): kboot-sdram-linux-lakritz.N.hex
+KDIR   ?=
+ifneq ($(KDIR),)
+NAME   := $(NAME)-$(KDIR)
+CFLAGS += -DKBOOT_DIR=\"$(KDIR)\"
+endif
+
 all: $(NAME).0.hex
 
 # from "#ifdef BIOS_DDR3" to the end of ddr3_train()
@@ -56,6 +64,7 @@ $(NAME).0.hex: $(NAME).elf
 # The FAT code on the host, on cards made here: FAT16; FAT32 with one
 # and with eight sectors a cluster behind a partition table; a long
 # name; and cards that cannot be booted from, for what kboot then says.
+# A kboot for one board (KBOOT_DIR) finds its own directory first.
 # Needs dosfstools (4.2: --offset), mtools and e2fsprogs.
 T = build/hosttest
 hosttest: hosttest.c sdboot.c
@@ -94,7 +103,17 @@ hosttest: hosttest.c sdboot.c
 		$(T)/hosttest $(T)/plan9.img /sys/linux/boot.json | grep -q "^found: /sys/linux/boot.json, 22 bytes" && \
 		cp $(T)/fat32-1.img $(T)/nosuch.img && printf 'inferno' > $(T)/boot.txt && \
 		MTOOLS_SKIP_CHECK=1 mcopy -i $(T)/nosuch.img@@1M $(T)/boot.txt ::/sys/boot.txt && \
-		$(T)/hosttest $(T)/nosuch.img | grep -q "no /sys/inferno. In /sys:" && echo "boot.txt: ok"
+		$(T)/hosttest $(T)/nosuch.img | grep -q "^found: boot.json, 22 bytes" && echo "boot.txt: ok"
+	@# a kboot built for one board (KBOOT_DIR): its own directory first
+	@# (26 bytes), and /sys/linux on a card without one (22)
+	@cc -O1 -Wall -Wno-unused-function -Wno-int-to-pointer-cast '-DKBOOT_DIR="linux-test"' \
+		-o $(T)/hosttest-dir hosttest.c && \
+		cp $(T)/fat32-1.img $(T)/dir.img && printf '{ "board": "0x80000000" }\n' > $(T)/bootd.json && \
+		MTOOLS_SKIP_CHECK=1 mmd -i $(T)/dir.img@@1M ::/sys/linux-test && \
+		MTOOLS_SKIP_CHECK=1 mcopy -i $(T)/dir.img@@1M $(T)/bootd.json ::/sys/linux-test/boot.json && \
+		$(T)/hosttest-dir $(T)/dir.img | grep -q "^found: boot.json, 26 bytes" && \
+		$(T)/hosttest-dir $(T)/dir.img /sys/linux/boot.json | grep -q "^found: /sys/linux/boot.json, 22 bytes" && \
+		$(T)/hosttest-dir $(T)/fat32-1.img | grep -q "^found: boot.json, 22 bytes" && echo "KBOOT_DIR: ok"
 	@for i in nolinux nojson ext; do echo "-- $$i:"; ! $(T)/hosttest $(T)/$$i.img || { echo "hosttest: $$i was booted from"; exit 1; }; done
 	@$(T)/hosttest $(T)/nolinux.img | grep -q "no /sys/linux. In /sys:" && \
 		$(T)/hosttest $(T)/nojson.img | grep -q "in /sys/linux:.* BOOT.JSN" && \

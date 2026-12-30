@@ -142,6 +142,25 @@ can hold both systems, and the bitstream that is loaded chooses:
 
 The names in a list are free; only two files cannot have one name.
 
+## One card for every board
+
+kboot is built for its board (`KDIR`, by default `linux-` and the board's
+name without `_ml`: `linux-lakritz`, `linux-mozart1`), and looks in
+`/sys/<KDIR>` before `/sys/linux`. So one card serves every board: each
+board's `boot.json` and device tree in its own directory, naming what
+they share by its path.
+
+```
+/sys/linux/Image, fw_jump.bin, rootfs.cpio     the same on every board
+/sys/linux-lakritz/boot.json                   { "/sys/linux/fw_jump.bin": "0x81e00000",
+                                                 "/sys/linux/Image": ..., "kakao.dtb": ... }
+/sys/linux-lakritz/kakao.dtb
+/sys/linux-sergei2/boot.json, kakao.dtb        and Plan 9's boot64.json, plan9.dtb
+```
+
+`make KDIR=` builds the kboot of before, which reads only `/sys/linux`.
+`tools/release.sh`'s card zips are laid out this way.
+
 ## One card for more than one system
 
 `/sys/linux` is where kboot looks unless the card says otherwise: a
